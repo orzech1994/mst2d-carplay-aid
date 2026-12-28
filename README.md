@@ -29,7 +29,8 @@ Matze's own description is in [README.upstream.md](README.upstream.md); where th
 - **Music:** title, artist and cover in the cluster. The MEDIA screen of the radio shows the CarPlay track with next, previous, play/pause and a progress bar.
 - **Sound source:** switching between phone, CD and radio works, and pressing play on the phone takes over from both.
 - **CarPlay screen:** it opens when the phone connects, with the APP key and from the menu, and no longer by itself.
-- **Settings menu** "CarPlay AID" in the main menu of the radio, in English, German and Polish. Most changes apply without unplugging the phone.
+- **Settings menu** "CarPlay AID" in the main menu of the radio, in English, German and Polish. It looks like the radio's own settings pages. Most changes apply without unplugging the phone.
+- **Works next to the AirPlay app**, see [Together with AirPlay](#together-with-airplay).
 
 ## Known limits
 
@@ -121,6 +122,22 @@ After several failed starts the mod switches itself off ([docs/SCHUTZ.md](docs/S
 
 Then connect the iPhone, open a map app and choose the map view in the cluster. For the smoothest picture I use "Picture directly, no conversion" and
 15 pictures per second (menu "CarPlay AID", "Picture and speed").
+
+## Together with AirPlay
+
+[AirPlay for the Delphi MIB2 radio](https://github.com/orzech1994/mib2-delphi-airplay) is a separate app that shows the screen of an iPhone on the radio while
+parked. Each of the two works without the other. Both can be installed at the same time: each has its own entry in the main menu, and AirPlay disconnects
+CarPlay when you ask it to and brings it back afterwards.
+
+- **You need `aid2-2` or newer** (or a build from this source) and AirPlay 6. The release `aid2-1` does not know AirPlay: its installer stops when AirPlay is
+  already in the radio.
+- **With an activator:** both cards have a `delphi.sh`, so use two cards, or one card after the other. The order does not matter. Restart the radio after each
+  green screen. Updating or removing one leaves the other in place.
+- **With a root shell**, when AirPlay is already installed: run `ksh /extbin/apps/aid2-airplay/airplay.sh out` first, then `install.sh` or `uninstall.sh` of this
+  project, then `ksh /extbin/apps/aid2-airplay/airplay.sh in`.
+
+Both have been running together in my car since 28 December 2026, installed with a card of my own that holds both. The two separate cards have been tried
+together only on a copy of the radio's files on the computer.
 
 ## Uninstall
 

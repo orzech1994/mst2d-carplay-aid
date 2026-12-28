@@ -6,6 +6,13 @@ Ehrlicher Stand: **Im Fahrzeug erprobt sind Beta 4 und Beta 6 (früher Ausfall m
 Deinstallation arbeiten im Radio, das Radio blieb auch mit iPhone stabil. In beta.17 saßen die CarPlay-Haken zum ersten Mal, danach **brach die CarPlay-Verbindung ab** (Ursache nicht belegt). **Nicht** gelungen ist bisher, dass die iPhone-Karte im Kombi erscheint,
 siehe [`docs/FAHRZEUGTESTS.md`](docs/FAHRZEUGTESTS.md). Die Läufe beta.19 bis beta.24 im Fahrzeug des Projekteigners brachten das iPhone-Bild bis in den Videoteil (beta.24: 3172 Bilder), aber noch nicht in die Anzeige des Kombis. Alles, was **neu** in beta.25 ist, ist **nur am Computer geprüft** (Host-Tests, Nachbau des Dateibaums) und in keinem Radio gelaufen. Die Versionsnummern folgen den Git-Markierungen `v0.1.0-beta.N`.
 
+## AID2 fork – 2026-12-28 – `aid2-2`
+
+- **Menu:** looks like the settings pages of the radio (its rows, boxes to tick, coloured line, back key and font). Save and Discard appear only when something was changed. Tried in the car.
+- **Together with the app [AirPlay](https://github.com/orzech1994/mib2-delphi-airplay):** both entries in the main menu get along, and the CarPlay screen does not open by itself when AirPlay brings CarPlay back. Both ran together in the car.
+- **Card:** `delphi.sh` takes the entries of AirPlay out of the start files before it installs or removes this mod and puts them back afterwards. Tried on the computer only.
+- **Test:** `hmi/test-menupages.sh` walks through every page of the menu.
+
 ## AID2 fork – 2026-12-27 – cluster 10.25" (`2G0 920 790 B`), based on beta.34
 
 First version of this fork that is in use in a car (one car, see [README.md](README.md)). Changes against beta.34:

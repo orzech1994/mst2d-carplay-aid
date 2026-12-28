@@ -7,7 +7,7 @@
 #
 # Pierwszy start z karta instaluje. Zielony ekran = gotowe, wyjmij karte i uruchom radio ponownie. Czerwony = nie wyszlo, powod w status/log.txt.
 # Folder "uninstall" na karcie odinstalowuje. Nowa proba po czerwonym ekranie: usun folder "status" (nigdy "mod", w nim jest kopia plikow radia).
-RELEASE=aid2-1
+RELEASE=aid2-2
 
 APP=${APP_ROOT:-/extbin/apps}
 PER=${PERSIST_DIR:-/persistence}
@@ -42,18 +42,28 @@ run_pk() {      # script of the package, its full output in a file of its own
     return $RC
 }
 
+air() {         # in | out: the entries of the app AirPlay (github.com/orzech1994/mib2-delphi-airplay) in the start files, when it is in the radio.
+                # The installer wants to see the start files without them; afterwards they come back.
+    [ -f $APP/aid2-airplay/installed.txt ] || return 0
+    ksh $APP/aid2-airplay/airplay.sh $1 >> $LOG 2>&1 && return 0
+    say "AirPlay: its entries ($1) did not work, start the radio once with the AirPlay card"
+    return 1
+}
+
 # ----- uninstall -----
 for f in $SD/uninstall*; do
     [ -e "$f" ] || continue
     say "===== uninstall"
     if [ -d $MOD ] || [ -d $MOD-backup ]; then
         if run_pk uninstall.sh "" uninstall.txt; then :; else
+            air in
             say "FAILED: not removed, see uninstall.txt"
             exit 1
         fi
     else
         say "nothing of the mod in the radio"
     fi
+    air in
     rm -f $L/installed.txt $L/failed.txt
     say "REMOVED: the original files are back. Take the card out and restart the radio"
     exit 0
@@ -79,11 +89,14 @@ if [ -f $MOD/.installed ]; then
     say "an earlier version is installed, it is removed first"
     [ -f $MENU ] && cp $MENU $L/menu-kept.conf      # the settings of the menu stay
     if run_pk uninstall.sh "" uninstall-earlier.txt; then :; else
+        air in
         say "FAILED: the earlier version was not removed, see uninstall-earlier.txt"
         exit 1
     fi
 fi
+air out
 if run_pk install.sh --check check.txt; then :; else
+    air in
     say "FAILED: this radio did not pass the check, the mod is not installed, see check.txt"
     exit 1
 fi
@@ -95,13 +108,16 @@ cat $PK/payload/* > $T-1.tmp 2>> $LOG || ROOM=0
 rm -f $T-1.tmp
 sync
 if [ $ROOM -ne 1 ]; then
+    air in
     say "FAILED: not enough room in the radio (or not writable), the mod is not installed"
     exit 1
 fi
 if run_pk install.sh "" install.txt; then :; else
+    air in
     say "FAILED: the installer stopped and put the original files back, see install.txt"
     exit 1
 fi
+air in
 if [ -f $L/menu-kept.conf ]; then
     cp $L/menu-kept.conf $MENU && rm -f $L/menu-kept.conf
 fi
