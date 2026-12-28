@@ -130,6 +130,7 @@ final class NativeModMenu implements ViewChangedListener {
     private String locale;
 
     private boolean detaching;
+    private int releaseTries;
     private boolean listenerAttached;
     private boolean entryDisposed;
     private boolean listRestorePending;
@@ -469,7 +470,7 @@ final class NativeModMenu implements ViewChangedListener {
 
         // The skin factory only recognizes its own generated CloneData. The list still
         // controls clone count, parent, init/activate, layout and normal deactivation.
-        cloneFactory = new WidgetCloneFactory() {
+        cloneFactory = new Factory() {
             public WidgetCloneable createWidgetCloneable(WidgetCloneable master) {
                 if (master != entry) {
                     return stockFactory.createWidgetCloneable(master);
@@ -485,6 +486,10 @@ final class NativeModMenu implements ViewChangedListener {
                 } else {
                     stockFactory.destroyWidgetCloneable(clone);
                 }
+            }
+
+            public void run() {
+                if (!detaching) detach();
             }
         };
 
@@ -1846,6 +1851,9 @@ final class NativeModMenu implements ViewChangedListener {
         detaching = true;
         boolean pageRestored = closeMenu("view-left");
         removeViewListener();
+        if (!releaseAbove()) {
+            return;
+        }
         if (!restoreList()) {
             return;
         }
@@ -1875,6 +1883,26 @@ final class NativeModMenu implements ViewChangedListener {
             host.active = null;
         }
         repaintRoot();
+    }
+
+    /** Several mods may each put an entry into this list, everyone lies on the ones before. run() = the one below has to go: this one goes first. */
+    private interface Factory extends WidgetCloneFactory, Runnable {}
+
+    /** An entry of another mod (AirPlay) lies on this one when it came later: it goes first. false: it is still there, the next round tries again. */
+    private boolean releaseAbove() {
+        for (int i = 0; i < 4; i++) {
+            WidgetCloneFactory top = list.getWidgetCloneFactory();
+            if (top == cloneFactory || !(top instanceof Runnable)) return true;
+            try {
+                ((Runnable) top).run();
+            } catch (RuntimeException error) {
+                MenuDiagnostics.failure("PARTNER_DETACH_FAILED", error);
+            } catch (LinkageError error) {
+                MenuDiagnostics.failure("PARTNER_DETACH_FAILED", error);
+            }
+            if (list.getWidgetCloneFactory() == top) return ++releaseTries > 10;
+        }
+        return true;
     }
 
     private void removeViewListener() {

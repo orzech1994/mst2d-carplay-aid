@@ -129,7 +129,17 @@ final class ScreenGate {
     /** true: the CarPlay screen must not open by itself now (ScreenDoor). */
     static boolean guards(){return settled()&&(mode!='i'||!talks);}
 
-    private static long since(){return connectedAt==0?-1:System.currentTimeMillis()-connectedAt;}
+    /** Another mod (AirPlay) that brings CarPlay back writes until when the screen must not open by itself: such a connection has no first seconds in which it may. */
+    static final String QUIET="aid2.carplay.quiet";
+    static boolean quiet(String until,long now){
+        if(until==null)return false;
+        try{long left=Long.parseLong(until)-now;return left>0&&left<=60000;}catch(NumberFormatException wrong){return false;}
+    }
+    private static long since(){
+        long now=System.currentTimeMillis();
+        try{if(quiet(System.getProperty(QUIET),now))return QUIET_START_MS;}catch(Throwable ignored){}
+        return connectedAt==0?-1:now-connectedAt;
+    }
 
     private static void failed(String where,Throwable error){
         errors++;
