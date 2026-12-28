@@ -75,34 +75,21 @@ import org.osgi.framework.ServiceReference;
 final class NativeModMenu implements ViewChangedListener {
     static final String TITLE = "CarPlay AID";
     private static final String INTENT_CLASS = "Mst2EuMenuAction";
-    private static final String ACTIVE_VIDEO_PROFILE = "settings.active_video_profile";
-    private static final int AID_INSTRUCTIONS_HEIGHT = 66;
-    private static final int MARGIN = 22;
-    private static final int RIGHT_MARGIN = 43;
-    private static final int FIRST_ROW = 74;
-    private static final int SAVE_X = 446;
-    private static final int SAVE_WIDTH = 108;
     private static final int ROW_HEIGHT = StockSettingsStyle.ROW_HEIGHT;
-    private static final int ROW_PANEL_TOP = StockSettingsStyle.ROW_PANEL_TOP;
-    private static final int ROW_PANEL_HEIGHT = StockSettingsStyle.ROW_PANEL_HEIGHT;
-    private static final int FOOTER_PADDING = 8;
+    private static final int ROW_STEP = ROW_HEIGHT + StockSettingsStyle.ROW_SPACING;
+    private static final int ROW_WIDTH = StockSettingsStyle.ROW_WIDTH;
+    private static final int TEXT_X = 24;            // the measures of the settings of the radio, the same as in the app AirPlay
+    private static final int LIST_Y = 63;
+    private static final int KEY_SIZE = 61;
+    private static final int TITLE_WIDTH = 671;
+    private static final int VALUE_WIDTH = 240;
     private static final Color TRANSPARENT = new Color(0);
-    private static final Color CANVAS = new Color(0xff141517);
-    private static final Color PANEL = new Color(0xffb7b9bc);
-    private static final Color SELECTED = new Color(0xffc7d1dc);
-    private static final Color RULE = new Color(0xff6a7179);
-    private static final Color TEXT = new Color(0xff1a1d21);
-    private static final Color MUTED = new Color(0xff414951);
     private static final Color HEADER = new Color(0xfff0f1f3);
-    private static final Color ACCENT = new Color(0xff91add3);
-    private static final Color INK = new Color(0xff20374e);
-    private static final Color DISABLED = new Color(0xff303336);
-    private static final Color DISABLED_TEXT = new Color(0xff9ca2a8);
+    private static final Color SOFT = new Color(0xffcccccc);
+    private static final Color PLATE = new Color(0xff8e8f91);
     private static final Color WARNING = new Color(0xffe6be83);
-    private static final int ICON_NONE = 0;
-    private static final int ICON_BACK = 1;
-    private static final int ICON_CHECK = 2;
-    private static final int ICON_NEXT = 3;
+    /** Every font of the radio's own pages has this style: the letters are drawn without the instructions inside the font. Without it the strokes come out thin and thick by turns (seen in the car). */
+    private static final int FONT_STYLE = 65536;
     private static Method registerChildren;
 
     private final Desktop host;
@@ -140,6 +127,7 @@ final class NativeModMenu implements ViewChangedListener {
     private EggShow eggShow;
     private long versionTap;
     private int versionTaps;
+    private int partsKnown;
 
     static final class Desktop {
         private final BundleContext context;
@@ -153,7 +141,6 @@ final class NativeModMenu implements ViewChangedListener {
         private ViewModel failedView;
         private volatile NativeModMenu visiblePage;
         private MenuSettings interruptedSettings;
-        private String bootProfile;
 
         Desktop(BundleContext context, FrameworkEventDispatcher queue) {
             this.context = context;
@@ -642,7 +629,7 @@ final class NativeModMenu implements ViewChangedListener {
         int captionHeight = 31;
         FontAttribs font;
         if (stock == null) {
-            font = new FontAttribs("VWThesis_MIB_Regular.ttf", maxSize);
+            font = pageFont(maxSize);
         } else {
             font = new FontAttribs(stock.get_font());
             font.setSize(Math.min(font.getSize(), maxSize));
@@ -757,7 +744,6 @@ final class NativeModMenu implements ViewChangedListener {
             settings = MenuSettings.open(snapshot);
         }
         observedApplyState = settings.applyState();
-        rememberBootProfile();
         menuChildren = root.getChildren();
         page = new Page(MenuCatalog.ROOT, MenuCatalog.title(MenuCatalog.ROOT), null);
         renderPage();
@@ -769,80 +755,13 @@ final class NativeModMenu implements ViewChangedListener {
         return MenuCatalog.text(key, language);
     }
 
-    private String profile() {
-        return settings.get(ACTIVE_VIDEO_PROFILE);
-    }
-
-    private String size(String id) {
-        return "aid-10".equals(id) || "aid-12".equals(id) ? text(key("size.", id)) : text("ui.no_data");
-    }
-
-    private static boolean settingRow(String type) {
-        return "toggle".equals(type) || "number".equals(type) || "choice".equals(type);
-    }
-
-    private String value(String id) {
-        String actual = snapshot.value(id);
-        return actual == null ? text("ui.no_data") : actual;
-    }
-
     private String displayValue(String[] item) {
-        String id = item[3];
-        String actual = settings.get(id);
-        if (actual == null) {
-            return text("ui.no_data");
-        }
-        if ("toggle".equals(item[2])) {
-            return text("true".equals(actual) ? "ui.on" : "ui.off");
-        }
-        if ("number".equals(item[2])) {
-            return numberLabel(id, Integer.parseInt(actual));
-        }
-        return ACTIVE_VIDEO_PROFILE.equals(id) ? size(actual) : choiceLabel(actual);
-    }
-
-    private String pageTitle() {
-        String heading = text(page.label);
-        if ("projection".equals(page.id) || page.id.startsWith("aa") || page.id.startsWith("cp")) {
-            String selected = profile();
-            if (selected != null) {
-                if ("aa10".equals(page.id) || "aa12".equals(page.id)) heading = text("link.android-auto");
-                if ("cp10".equals(page.id) || "cp12".equals(page.id)) heading = text("link.carplay");
-                return new StringBuffer(heading).append(" · ").append(size(selected)).toString();
-            }
-        }
-        return heading;
-    }
-
-    private String breadcrumb() {
-        StringBuffer path = new StringBuffer();
-        for (int i = 0; i < history.size(); i++) {
-            Page previous = (Page) history.get(i);
-            if (path.length() != 0) path.append("  /  ");
-            path.append(text(previous.label));
-        }
-        return path.toString();
+        String actual = settings.get(item[3]);
+        return actual == null ? text("ui.no_data") : text(key("choice.", actual));
     }
 
     private boolean saving() {
         return settings.busy();
-    }
-
-    private boolean presetLocks(String id) {
-        return id.startsWith("settings.carplay.aid-10.safe_area_")
-                && "true".equals(settings.get("settings.carplay.aid-10.yandex_preset"));
-    }
-
-    private boolean editable(String id) {
-        return !presetLocks(id) && settings.canEdit(id);
-    }
-
-    private void rememberBootProfile() {
-        // A fresh HMI can start during a staged update. The saved file is then
-        // the next-boot configuration, so its profile is not active evidence.
-        if (MenuSettings.IDLE.equals(observedApplyState)) {
-            host.bootProfile = settings.installedProfile();
-        }
     }
 
     private void refreshSaveState() {
@@ -852,7 +771,6 @@ final class NativeModMenu implements ViewChangedListener {
         String state = settings.applyState();
         if (!state.equals(observedApplyState)) {
             observedApplyState = state;
-            rememberBootProfile();
             renderPage();
         }
     }
@@ -877,66 +795,43 @@ final class NativeModMenu implements ViewChangedListener {
             if (EGG.equals(page.id)) {
                 egg = renderEgg(widgets, width, height);
             } else {
-            label(widgets, "ModMenuBackground", " ", 0, 0, width, height, 15, HEADER, CANVAS);
-            String crumb = breadcrumb();
-            if (crumb.length() != 0) {
-                label(widgets, "ModMenuPath", crumb, MARGIN, 1, SAVE_X - MARGIN - 8, 15, 13, ACCENT, CANVAS);
-            }
-            label(widgets, "ModMenuTitle", pageTitle(), MARGIN, crumb.length() == 0 ? 2 : 16,
-                    SAVE_X - MARGIN - 8, crumb.length() == 0 ? 32 : 25,
-                    crumb.length() == 0 ? 25 : 21, HEADER, CANVAS);
-            String error = settingsError();
-            String status = error == null ? settingsStatus() : text(error);
-            if (error != null && error.equals(status)) status = text("ui.apply_failed");
-            if (status.length() != 0) {
-                label(widgets, "ModMenuStatus", status, MARGIN, 41, SAVE_X - MARGIN - 8, 18, 14, WARNING, CANVAS);
-            }
-            label(widgets, "AccentLine", " ", MARGIN, 60, width - MARGIN * 2, 2, 1, ACCENT, ACCENT);
-
-            if ("confirm".equals(page.id)) {
-                renderConfirm(widgets, width);
-            } else if ("help".equals(page.id)) {
-                renderHelp(widgets, width);
-            } else if (page.item != null) {
-                renderEditor(widgets, width);
-            } else if (MenuCatalog.ROOT.equals(page.id)) {
-                renderRoot(widgets, width);
-            } else if ("identity".equals(page.id) || "installed".equals(page.id) || MenuService.detailPage(page.id)) {
-                renderSummary(widgets, width);
-            } else {
-                renderCatalog(widgets, width);
-            }
-
-            if (!"confirm".equals(page.id) && !"help".equals(page.id)) {
-                button(widgets, "Help", "?", "", "", width - 122, 9, 44, 39,
-                        ICON_NONE, false, !saving(), new Runnable() {
-                            public void run() { open(new Page("help", "ui.instructions", page.item)); }
-                        });
-            }
-            if (!"confirm".equals(page.id)) {      // that page has the two in large
-                boolean changes = settings.isDirty() && !settings.locked();
-                button(widgets, "Save", text("ui.save"), "", "", SAVE_X, 9, SAVE_WIDTH, 39,
-                        ICON_NONE, false, changes, new Runnable() { public void run() { apply(); } });
-                button(widgets, "Discard", text("ui.discard"), "", "", SAVE_X + SAVE_WIDTH + 6, 9, SAVE_WIDTH, 39,
-                        ICON_NONE, false, changes, new Runnable() {
+                boolean help = "help".equals(page.id);
+                boolean confirm = "confirm".equals(page.id);
+                frame(widgets, text(page.label), !help && !confirm && page.item == null && !MenuService.detailPage(page.id), width, height);
+                if (confirm) {
+                    renderConfirm(widgets, width, height);
+                } else if (help) {
+                    renderHelp(widgets, height);
+                } else if (MenuService.detailPage(page.id)) {
+                    renderStatus(widgets, width, height);
+                } else {
+                    int bottom = height;
+                    if (settings.isDirty()) {      // like the pages of the radio: nothing to save, no keys for it
+                        bottom -= ROW_HEIGHT;
+                        plateKey(widgets, "Save", text("ui.save"), 0, bottom, width / 2, new Runnable() { public void run() { apply(); } });
+                        plateKey(widgets, "Discard", text("ui.discard"), width / 2, bottom, width / 2, new Runnable() {
                             public void run() {
                                 settings.discard();
                                 renderPage();
                             }
                         });
-            }
-            button(widgets, "Back", text("ui.back"), "", "", width - 74, 9, 50, 39,
-                    ICON_BACK, false, !saving(), new Runnable() {
-                        public void run() { back(); }
-                    });
+                    }
+                    bottom = renderError(widgets, width, bottom);
+                    if (page.item != null) renderChoices(widgets, width, bottom);
+                    else renderCatalog(widgets, bottom);
+                }
             }
             replacement = (WidgetModel[]) widgets.toArray(new WidgetModel[widgets.size()]);
         } catch (RuntimeException error) {
             disposePage((WidgetModel[]) widgets.toArray(new WidgetModel[widgets.size()]));
-            throw error;
+            if (!partsFailed(error)) throw error;
+            renderPage();
+            return;
         } catch (LinkageError error) {
             disposePage((WidgetModel[]) widgets.toArray(new WidgetModel[widgets.size()]));
-            throw error;
+            if (!partsFailed(error)) throw error;
+            renderPage();
+            return;
         }
         WidgetModel[] previous = pageChildren;
         try {
@@ -1114,102 +1009,184 @@ final class NativeModMenu implements ViewChangedListener {
         }
     }
 
-    private void renderRoot(ArrayList widgets, int width) {
-        int bottom = root.get_height() - FOOTER_PADDING;
-        int content = listWidth(width);
-        String state = settings.applyState();
-        boolean afterRestart = settings.savedAidChange() || MenuSettings.STAGED.equals(state)
-                || MenuSettings.RESTARTING.equals(state);
-        boolean aidInstructions = settings.savedAidChange()
-                || (settings.aidChanged() && !MenuSettings.RECOVERY.equals(state)
-                    && !MenuSettings.APPLIED_PENDING.equals(state));
-        if (aidInstructions) bottom -= AID_INSTRUCTIONS_HEIGHT;
-        ArrayList rows = new ArrayList();
-        String group = "";
-        for (int i = 0; i < MenuCatalog.ITEMS.length; i++) {
-            String[] item = MenuCatalog.ITEMS[i];
-            if (!MenuCatalog.ROOT.equals(item[0])) continue;
-            if (!group.equals(item[5])) {
-                group = item[5];
-                boolean settingsGroup = "settings".equals(group);
-                rows.add(new PageRow(settingsGroup ? "SettingsGroup" : "InformationGroup",
-                        text(settingsGroup ? "ui.settings" : "ui.information"), content, 27, 17, ACCENT));
+    /* ---- the look: the parts and the measures of the settings of the radio (StockSettingsStyle.part), plain areas when the skin is another one ---- */
+
+    private boolean parts() {
+        if (partsKnown == 0) {
+            partsKnown = 1;
+            try {
+                if (settingsStyle != null && settingsStyle.hasParts()) partsKnown = 2;
+            } catch (RuntimeException missing) {
+                MenuDiagnostics.failure("PARTS_MISSING", missing);
             }
-            rows.add(catalogRow(item, content));
+            MenuDiagnostics.log("PARTS", partsKnown == 2 ? "radio" : "own");
         }
-        rows.add(new PageRow("ProjectCredit", text("ui.project_credit"), content, 27, 15, DISABLED_TEXT));
-        scrollList(widgets, rows, width, bottom);
-        if (aidInstructions) {
-            renderAidInstructions(widgets, content, bottom, afterRestart);
-        }
+        return partsKnown == 2;
     }
 
-    private String settingsStatus() {
-        String state = settings.applyState();
-        if (MenuSettings.CHECKING.equals(state)) return text("ui.checking");
-        if (MenuSettings.SAVING.equals(state)) return text("ui.saving");
-        if (MenuSettings.STOPPING.equals(state)) return text("ui.stopping_projection");
-        if (MenuSettings.APPLYING.equals(state)) return text("ui.applying");
-        if (MenuSettings.RESTARTING.equals(state)) return text("ui.restarting");
-        if (MenuSettings.STAGED.equals(state)) return text("ui.apply_staged");
-        if (MenuSettings.RECOVERY.equals(state)) return text("ui.apply_recovery");
-        if (MenuSettings.MANUAL.equals(state) || MenuSettings.APPLIED_PENDING.equals(state)) {
-            return text("ui.reboot_manual");
-        }
-        if (MenuSettings.RESTART_REQUESTED.equals(state)) return text("ui.reboot_requested");
-        return settings.isDirty() ? text("status.dirty") : "";
+    /** true: the page was being made out of the pictures of the radio; from now on it is made without them. */
+    private boolean partsFailed(Throwable error) {
+        if (partsKnown != 2) return false;
+        partsKnown = 1;
+        MenuDiagnostics.failure("PARTS_FAILED", error);
+        return true;
     }
 
-    private String settingsError() {
+    private static FontAttribs pageFont(int size) {
+        return new FontAttribs("VWThesis_MIB_Regular.ttf", size, FONT_STYLE);
+    }
+
+    private TextArea line(String name, String content, int x, int y, int width, int height, int size, Color color) {
+        TextArea line = rowText(name, content, x, y, width, height, size, color, TRANSPARENT, false);
+        if (parts()) line.set_font(pageFont(size));
+        return line;
+    }
+
+    private Color ink() {
+        return parts() ? StockSettingsStyle.INK : Color.WHITE;
+    }
+
+    private WidgetModel plate(int width) {
+        return parts() ? (WidgetModel) settingsStyle.part("Background", StockSettingsStyle.PLATE, 0, 0, width, ROW_HEIGHT, null)
+                : rowText("Background", " ", 2, StockSettingsStyle.ROW_PANEL_TOP, width - 4, StockSettingsStyle.ROW_PANEL_HEIGHT, 1, PLATE, PLATE, false);
+    }
+
+    private WidgetModel sign(int sign, int x) {
+        return parts() ? (WidgetModel) settingsStyle.part("Image", sign, x, 16, 39, 39, StockSettingsStyle.INK)
+                : rowText("Image", sign == StockSettingsStyle.TICK ? "X" : sign == StockSettingsStyle.BOX ? "-" : ">", x, 16, 39, 39, 26, Color.WHITE, TRANSPARENT, true);
+    }
+
+    private static WidgetModel[] array(ArrayList widgets) {
+        return (WidgetModel[]) widgets.toArray(new WidgetModel[widgets.size()]);
+    }
+
+    private void words(ArrayList widgets, String name, String content, int x, int y, int width, int height, int size, Color color) {
+        TextArea text = line(name, content, x, y, width, height, size, color);
+        text.set_lineBreakMode(TextAreaModel.LINEBREAKMODE_WORD);
+        widgets.add(text);
+        text.init(root);
+        text.activate();
+    }
+
+    private void partButton(ArrayList widgets, String name, WidgetModel[] parts, int x, int y, int width, int height, Runnable selection) {
+        Button button = pushButton(name, x, y, width, height);
+        button.setChildren(parts);
+        widgets.add(button);
+        button.init(root);
+        attachButton(button, true, selection);
+    }
+
+    /** Black, the title at the top left, the keys at the top right, below them the coloured line. */
+    private void frame(ArrayList widgets, String title, boolean help, int width, int height) {
+        boolean stock = parts();
+        label(widgets, "ModMenuBackground", " ", 0, 0, width, height, 15, Color.BLACK, Color.BLACK);
+        words(widgets, "ModMenuTitle", title, TEXT_X, 8, help ? TITLE_WIDTH - KEY_SIZE - 4 : TITLE_WIDTH, 44, stock ? 35 : 28, Color.WHITE);
+        if (stock) {
+            StaticImage rule = settingsStyle.line(width);
+            widgets.add(rule);
+            rule.init(root);
+            rule.activate();
+        }
+        int x = width - KEY_SIZE - 20;
+        ArrayList back = new ArrayList();
+        if (stock) {
+            back.add(settingsStyle.part("Background", StockSettingsStyle.KEY, 0, 0, KEY_SIZE, KEY_SIZE, null));
+            back.add(settingsStyle.part("Image", StockSettingsStyle.RETURN, 11, 11, 39, 39, null));
+        } else {
+            for (int i = 0; i < ARROW.length; i++) back.add(rowText("BackStroke", " ", ARROW[i][0] + 6, ARROW[i][1] + 9, ARROW[i][2], ARROW[i][3], 1, HEADER, HEADER, false));
+        }
+        partButton(widgets, "Back", array(back), x, 1, KEY_SIZE, KEY_SIZE, new Runnable() { public void run() { back(); } });
+        if (!help) return;
+        ArrayList question = new ArrayList();
+        if (stock) question.add(settingsStyle.part("Background", StockSettingsStyle.KEY, 0, 0, KEY_SIZE, KEY_SIZE, null));
+        TextArea mark = line("Caption", "?", 0, 8, KEY_SIZE, 44, 35, Color.WHITE);
+        mark.set_alignmentHorizontal(AbstractTextModel.ALIGNMENTHORIZONTAL_CENTER);
+        question.add(mark);
+        partButton(widgets, "Help", array(question), x - KEY_SIZE - 4, 1, KEY_SIZE, KEY_SIZE, new Runnable() {
+            public void run() { open(new Page("help", "ui.instructions", null)); }
+        });
+    }
+
+    private static final int[][] ARROW = {
+        {13, 11, 18, 3}, {14, 9, 4, 3}, {17, 6, 4, 3}, {14, 13, 4, 3}, {17, 16, 4, 3},
+        {30, 12, 4, 3}, {33, 14, 3, 4}, {35, 17, 3, 7}, {33, 24, 3, 4},
+        {30, 26, 4, 3}, {16, 28, 15, 3}
+    };
+
+    /** A key as wide as wanted, its writing in the middle. */
+    private void plateKey(ArrayList widgets, String name, String title, int x, int y, int width, Runnable selection) {
+        TextArea caption = line("TextLabel", title, 8, 13, width - 16, 44, 30, ink());
+        caption.set_alignmentHorizontal(AbstractTextModel.ALIGNMENTHORIZONTAL_CENTER);
+        partButton(widgets, name, new WidgetModel[] {plate(width), caption}, x, y, width, ROW_HEIGHT, selection);
+    }
+
+    /** One row of a list as the settings of the radio have it: dark writing on a grey plate, a box to tick on the left or an arrow at the end, the value before it. */
+    private PageRow itemRow(String name, final String title, final String value, final int sign, Runnable selection) {
+        return new PageRow(name, new Look() {
+            public WidgetModel[] parts() {
+                boolean box = sign == StockSettingsStyle.TICK || sign == StockSettingsStyle.BOX;
+                int from = box ? 71 : TEXT_X;
+                int to = sign == StockSettingsStyle.CHEVRON ? 672 : ROW_WIDTH - TEXT_X;
+                int room = value.length() == 0 ? 0 : VALUE_WIDTH;
+                ArrayList parts = new ArrayList();
+                parts.add(plate(ROW_WIDTH));
+                parts.add(sign(sign, box ? 16 : 680));
+                parts.add(line("TextLabel", title, from, 13, to - room - from, 44, 30, ink()));
+                if (room != 0) {
+                    TextArea text = line("Value", value, to - room, 13, room, 44, 30, ink());
+                    text.set_alignmentHorizontal(AbstractTextModel.ALIGNMENTHORIZONTAL_RIGHT);
+                    parts.add(text);
+                }
+                return array(parts);
+            }
+        }, ROW_HEIGHT, selection);
+    }
+
+    /** Something to read: what it is in small writing, below it the value. */
+    private PageRow valueRow(String name, final String title, final String value, Runnable selection) {
+        return new PageRow(name, new Look() {
+            public WidgetModel[] parts() {
+                return new WidgetModel[] {plate(ROW_WIDTH),
+                        line("Caption", title, TEXT_X, 8, ROW_WIDTH - 2 * TEXT_X, 24, 19, ink()),
+                        line("Value", value, TEXT_X, 30, ROW_WIDTH - 2 * TEXT_X, 34, 26, ink())};
+            }
+        }, ROW_HEIGHT, selection);
+    }
+
+    /** White writing on black; an empty title leaves only the text. */
+    private PageRow textRow(String name, final String title, final String content, final int height, final int size) {
+        return new PageRow(name, new Look() {
+            public WidgetModel[] parts() {
+                int top = title.length() == 0 ? 0 : 38;
+                TextArea text = line("Text", content, TEXT_X, top, ROW_WIDTH - 2 * TEXT_X, height - top - 6, size, SOFT);
+                text.set_lineBreakMode(TextAreaModel.LINEBREAKMODE_WORD);
+                text.set_alignmentVertical(TextAreaModel.ALIGNMENTVERTICAL_TOP);
+                if (top == 0) return new WidgetModel[] {text};
+                return new WidgetModel[] {line("TextLabel", title, TEXT_X, 2, ROW_WIDTH - 2 * TEXT_X, 36, 28, Color.WHITE), text};
+            }
+        }, height, null);
+    }
+
+    /** Returns where the space above it ends. */
+    private int renderError(ArrayList widgets, int width, int bottom) {
         String error = settings.error();
-        return error == null && MenuSettings.ERROR.equals(settings.applyState()) ? "ui.apply_failed" : error;
+        if (error == null) return bottom;
+        String message = text(error);
+        words(widgets, "SettingsError", error.equals(message) ? text("ui.apply_failed") : message, TEXT_X, bottom - 38, width - 2 * TEXT_X, 34, 22, WARNING);
+        return bottom - 40;
     }
 
-    private void renderError(ArrayList widgets, int width, int y) {
-        String error = settingsError();
-        if (error != null) {
-            String message = text(error);
-            label(widgets, "SettingsError", error.equals(message) ? text("ui.apply_failed") : message,
-                    MARGIN, y, width, 27, 16, WARNING, CANVAS);
-        }
-    }
-
-    private void renderCatalog(ArrayList widgets, int width) {
-        int content = listWidth(width);
+    private void renderCatalog(ArrayList widgets, int bottom) {
         ArrayList rows = new ArrayList();
         for (int i = 0; i < MenuCatalog.ITEMS.length; i++) {
-            String[] item = MenuCatalog.ITEMS[i];
-            if (page.id.equals(item[0]) && MenuCatalog.visible(item, profile())) {
-                rows.add(catalogRow(item, content));
-            }
+            final String[] item = MenuCatalog.ITEMS[i];
+            if (!page.id.equals(item[0])) continue;
+            boolean toggle = "toggle".equals(item[2]);
+            rows.add(itemRow(item[3], text(item[1]), "choice".equals(item[2]) ? displayValue(item) : "",
+                    !toggle ? StockSettingsStyle.CHEVRON : "true".equals(settings.get(item[3])) ? StockSettingsStyle.TICK : StockSettingsStyle.BOX,
+                    new Runnable() { public void run() { selectItem(item); } }));
         }
-        scrollList(widgets, rows, width, root.get_height() - FOOTER_PADDING);
-    }
-
-    private PageRow catalogRow(final String[] item, int width) {
-        String type = item[2];
-        if ("info".equals(type)) {
-            return new PageRow(item[3], text(item[3]), width, ROW_HEIGHT, 23, HEADER);
-        }
-        String description = itemDescription(item);
-        if ("indicator".equals(type)) {
-            return new PageRow(item[3], text(item[1]), text("ui.on"), description,
-                    width, ICON_CHECK, true, false, null);
-        }
-        boolean setting = settingRow(type);
-        boolean toggled = "toggle".equals(type);
-        if (presetLocks(item[3])) description = text("ui.insets_preset_lock");
-        return new PageRow(item[3], text(item[1]), setting ? displayValue(item) : "",
-                description, width, toggled ? ICON_CHECK : ICON_NEXT,
-                toggled && "true".equals(settings.get(item[3])), setting ? editable(item[3]) : !saving(),
-                new Runnable() { public void run() { selectItem(item); } });
-    }
-
-    private String itemDescription(String[] item) {
-        String description = item[6].length() == 0 ? "" : text(item[6]);
-        return "indicator".equals(item[2])
-                ? new StringBuffer(description).append(' ').append(text("ui.editing_not_provided")).toString()
-                : description;
+        scrollList(widgets, rows, bottom);
     }
 
     private void selectItem(String[] item) {
@@ -1218,7 +1195,7 @@ final class NativeModMenu implements ViewChangedListener {
             change(item[3], "true".equals(settings.get(item[3])) ? "false" : "true");
         } else if ("page".equals(type)) {
             open(new Page(item[3], MenuCatalog.title(item[3]), null));
-        } else if (settingRow(type)) {
+        } else if ("choice".equals(type)) {
             open(new Page(item[3], item[1], item));
         }
     }
@@ -1230,16 +1207,10 @@ final class NativeModMenu implements ViewChangedListener {
     }
 
     private void change(String key, String value) {
-        if (editable(key)) {
+        if (settings.canEdit(key)) {
             settings.set(key, value);
             renderPage();
         }
-    }
-
-    private void renderAidInstructions(ArrayList widgets, int width, int y, boolean saved) {
-        label(widgets, "AIDInstructions", text(saved ? "ui.aid_after_restart" : "ui.aid_restart_instructions"),
-                MARGIN, y, width, AID_INSTRUCTIONS_HEIGHT, 19, WARNING, CANVAS)
-                .set_lineBreakMode(TextAreaModel.LINEBREAKMODE_WORD);
     }
 
     private void apply() {
@@ -1253,27 +1224,18 @@ final class NativeModMenu implements ViewChangedListener {
         renderPage();
     }
 
-    private void renderConfirm(ArrayList widgets, int width) {
-        int content = width - MARGIN - RIGHT_MARGIN;
-        label(widgets, "ExitHint", text("ui.exit_hint"), MARGIN, rowY(0), content,
-                50, 22, HEADER, CANVAS);
-        button(widgets, "SaveAndClose", text("ui.save"), "", "", MARGIN, rowY(1), content, ROW_HEIGHT,
-                ICON_NONE, false, !saving(), new Runnable() { public void run() { apply(); } });
-        button(widgets, "DiscardAndClose", text("ui.discard_exit"), "", "", MARGIN, rowY(2), content, ROW_HEIGHT,
-                ICON_NONE, false, !saving(), new Runnable() {
-                    public void run() {
-                        settings.discard();
-                        closeMenu("discarded");
-                    }
-                });
-        button(widgets, "KeepEditing", text("ui.edit_again"), "", "", MARGIN, rowY(3), content, ROW_HEIGHT,
-                ICON_NONE, false, !saving(), new Runnable() { public void run() { back(); } });
-        int bottom = rowY(4);
-        if (settings.aidChanged()) {
-            renderAidInstructions(widgets, content, bottom, false);
-            bottom += AID_INSTRUCTIONS_HEIGHT;
-        }
-        renderError(widgets, content, bottom);
+    private void renderConfirm(ArrayList widgets, int width, int height) {
+        words(widgets, "ExitHint", text("ui.exit_hint"), TEXT_X, 78, width - 2 * TEXT_X, 76, 24, SOFT);
+        int y = 166;
+        plateKey(widgets, "SaveAndClose", text("ui.save"), 0, y, width, new Runnable() { public void run() { apply(); } });
+        plateKey(widgets, "DiscardAndClose", text("ui.discard_exit"), 0, y + ROW_STEP, width, new Runnable() {
+            public void run() {
+                settings.discard();
+                closeMenu("discarded");
+            }
+        });
+        plateKey(widgets, "KeepEditing", text("ui.edit_again"), 0, y + 2 * ROW_STEP, width, new Runnable() { public void run() { back(); } });
+        renderError(widgets, width, height);
     }
 
     private void back() {
@@ -1288,131 +1250,60 @@ final class NativeModMenu implements ViewChangedListener {
 
     private void requestExit(String reason) {
         if (saving() || "confirm".equals(page.id)) return;
-        if (settings.isDirty() && !settings.locked()) {
+        if (settings.isDirty()) {
             open(new Page("confirm", "ui.unsaved", null));
         } else {
             closeMenu(reason);
         }
     }
 
-    private void renderEditor(ArrayList widgets, int width) {
-        String[] item = page.item;
-        if ("number".equals(item[2])) {
-            renderNumber(widgets, width, item[3]);
-            return;
-        }
-        final String id = item[3];
-        final boolean aid = ACTIVE_VIDEO_PROFILE.equals(id);
-        String[] choices = choices(id);
-        int content = listWidth(width);
-        final String current = settings.get(id);
+    private void renderChoices(ArrayList widgets, int width, int bottom) {
+        final String id = page.item[3];
+        String[] choices = MenuSettings.choices(id);
+        String current = settings.get(id);
         ArrayList rows = new ArrayList();
         for (int i = 0; i < choices.length; i++) {
             final String choice = choices[i];
-            boolean selected = choice.equals(current);
-            String label = choiceLabel(choice);
-            rows.add(new PageRow(key("Choice.", choice), label, selected ? text("ui.selected") : "", "",
-                    content, ICON_CHECK, selected, editable(id),
+            rows.add(itemRow(key("Choice.", choice), text(key("choice.", choice)), "", choice.equals(current) ? StockSettingsStyle.TICK : StockSettingsStyle.BOX,
                     new Runnable() { public void run() { change(id, choice); } }));
         }
-        scrollList(widgets, rows, width, root.get_height() - FOOTER_PADDING);
-        if (aid) renderAidInstructions(widgets, content, rowY(2) + 10, false);
-    }
-
-    private static String[] choices(String id) {
-        return MenuSettings.choices(id);
-    }
-
-    private String choiceLabel(String value) {
-        return text(key("choice.", value));
+        int end = Math.min(bottom, LIST_Y + choices.length * ROW_STEP - StockSettingsStyle.ROW_SPACING);
+        scrollList(widgets, rows, end);
+        if (bottom - end >= 60 && page.item[6].length() != 0) {
+            words(widgets, "ChoiceHint", text(page.item[6]), TEXT_X, end + 4, width - 2 * TEXT_X, Math.min(90, bottom - end - 6), 22, SOFT);
+        }
     }
 
     private static String key(String prefix, String suffix) {
         return new StringBuffer(prefix).append(suffix).toString();
     }
 
-    private String numberLabel(String id, int value) {
-        return new StringBuffer().append(value).append(' ')
-                .append(id.endsWith(".dpi") ? "dpi" : text("ui.pixels")).toString();
-    }
-
-    private static int maximum(String id) {
-        if (id.endsWith(".dpi")) return 320;
-        boolean horizontal = id.endsWith("_left") || id.endsWith("_right");
-        if (id.indexOf(".aid-12.") >= 0) return horizontal ? 799 : 479;
-        if (id.startsWith("settings.android-auto.")) return horizontal ? 703 : 297;
-        return horizontal ? 1009 : 375;
-    }
-
-    private void renderNumber(ArrayList widgets, int width, final String id) {
-        int content = width - MARGIN - RIGHT_MARGIN;
-        String setting = settings.get(id);
-        if (setting == null) {
-            label(widgets, "ModMenuValue", text("ui.no_data"), MARGIN, FIRST_ROW + ROW_PANEL_TOP,
-                    content, ROW_PANEL_HEIGHT, 25, TEXT, PANEL);
-            return;
-        }
-        int value = Integer.parseInt(setting);
-        boolean allowed = editable(id);
-        int minimum = id.endsWith(".dpi") ? 80 : 0;
-        int maximum = maximum(id);
-        label(widgets, "ModMenuValue", numberLabel(id, value), MARGIN, FIRST_ROW + ROW_PANEL_TOP,
-                content, ROW_PANEL_HEIGHT, 25, TEXT, PANEL);
-        int half = (content - 8) / 2;
-        int[] steps = {1, 10, 50};
-        for (int i = 0; i < steps.length; i++) {
-            final int decrease = Math.max(minimum, value - steps[i]);
-            final int increase = Math.min(maximum, value + steps[i]);
-            button(widgets, key("Decrease.", Integer.toString(steps[i])),
-                    new StringBuffer("−  ").append(steps[i]).toString(), "", "",
-                    MARGIN, rowY(i + 1), half, ROW_HEIGHT, ICON_NONE, false, allowed && value != decrease,
-                    new Runnable() {
-                        public void run() { change(id, Integer.toString(decrease)); }
-                    });
-            button(widgets, key("Increase.", Integer.toString(steps[i])),
-                    new StringBuffer("+  ").append(steps[i]).toString(), "", "",
-                    MARGIN + half + 8, rowY(i + 1), half, ROW_HEIGHT, ICON_NONE, false, allowed && value != increase,
-                    new Runnable() {
-                        public void run() { change(id, Integer.toString(increase)); }
-                    });
-        }
-    }
-
-    private void renderSummary(ArrayList widgets, int width) {
-        Hashtable service = MenuService.detailPage(page.id) ? MenuService.read(page.id) : null;
-        int content = listWidth(width);
+    private void renderStatus(ArrayList widgets, int width, int height) {
+        Hashtable service = MenuService.read(page.id);
         ArrayList rows = new ArrayList();
         for (int i = 0; i < MenuCatalog.ITEMS.length; i++) {
             String[] item = MenuCatalog.ITEMS[i];
             if (!page.id.equals(item[0])) continue;
-            String value = service == null ? value(item[3]) : serviceValue(service, item[3]);
             boolean version = "identity.installed".equals(item[3]) || "identity.hmi".equals(item[3]);
-            rows.add(new PageRow(item[3], text(item[1]), value, content, version
+            rows.add(valueRow(item[3], text(item[1]), serviceValue(service, item[3]), version
                     ? new Runnable() { public void run() { tapVersion(); } } : null));
         }
-        if ("installed".equals(page.id)) {
-            rows.add(new PageRow("installed.active_aid", text("ui.active_aid"), size(host.bootProfile), content, null));
-        }
-        int bottom = root.get_height() - FOOTER_PADDING;
-        if (service != null) {
-            bottom -= ROW_HEIGHT;
-            int half = (content - 8) / 2;
-            String logs = MenuBridge.logState();
-            button(widgets, "RefreshService", text("service.refresh"), "", "", MARGIN, bottom, half,
-                    ROW_HEIGHT, ICON_NONE, false, !saving(), new Runnable() { public void run() { renderPage(); } });
-            button(widgets, "SaveLogs", text("service.logs"), "", "", MARGIN + half + 8, bottom, half,
-                    ROW_HEIGHT, ICON_NONE, false, !"saving".equals(logs), new Runnable() { public void run() { saveLogs(); } });
-            bottom -= FOOTER_PADDING;
-            if (logs.length() != 0) {
-                String result = text(key("logs.", logs));
-                if ("saved".equals(logs)) {
-                    result = new StringBuffer(result).append(" ").append(MenuBridge.logEntry()).toString();
-                }
-                bottom -= 27;
-                label(widgets, "LogsResult", result, MARGIN, bottom, content, 27, 18, WARNING, CANVAS);
+        rows.add(textRow("ProjectCredit", "", text("ui.project_credit"), ROW_HEIGHT, 19));
+        int bottom = height - ROW_HEIGHT;
+        final String logs = MenuBridge.logState();
+        plateKey(widgets, "RefreshService", text("service.refresh"), 0, bottom, width / 2, new Runnable() { public void run() { renderPage(); } });
+        plateKey(widgets, "SaveLogs", text("service.logs"), width / 2, bottom, width / 2, new Runnable() {
+            public void run() { if (!"saving".equals(logs)) saveLogs(); }
+        });
+        if (logs.length() != 0) {
+            String result = text(key("logs.", logs));
+            if ("saved".equals(logs)) {
+                result = new StringBuffer(result).append(" ").append(MenuBridge.logEntry()).toString();
             }
+            bottom -= 40;
+            words(widgets, "LogsResult", result, TEXT_X, bottom + 2, width - 2 * TEXT_X, 34, 22, WARNING);
         }
-        scrollList(widgets, rows, width, bottom);
+        scrollList(widgets, rows, bottom);
     }
 
     private void saveLogs() {
@@ -1437,40 +1328,22 @@ final class NativeModMenu implements ViewChangedListener {
         return translationKey.equals(translated) ? actual : translated;
     }
 
-    private void renderHelp(ArrayList widgets, int width) {
-        int content = width - MARGIN - RIGHT_MARGIN;
-        if (page.item != null && page.item[6].length() != 0) {
-            label(widgets, "HelpText", text(page.item[6]), MARGIN + 10, FIRST_ROW, content - 20,
-                    96, 22, HEADER, CANVAS).set_lineBreakMode(TextAreaModel.LINEBREAKMODE_WORD);
-            if (ACTIVE_VIDEO_PROFILE.equals(page.item[3])) {
-                renderAidInstructions(widgets, content, FIRST_ROW + 100, false);
-            }
-            return;
-        }
+    /** What every row of the page before is for. */
+    private void renderHelp(ArrayList widgets, int height) {
         Page source = (Page) history.get(history.size() - 1);
         ArrayList rows = new ArrayList();
         for (int i = 0; i < MenuCatalog.ITEMS.length; i++) {
             String[] item = MenuCatalog.ITEMS[i];
-            if (source.id.equals(item[0]) && item[6].length() != 0 && MenuCatalog.visible(item, profile())) {
-                rows.add(new PageRow(key("Help.", item[3]), itemDescription(item), content, ROW_HEIGHT, 19, HEADER));
+            if (source.id.equals(item[0]) && item[6].length() != 0) {
+                rows.add(textRow(key("Help.", item[3]), text(item[1]), text(item[6]), 100, 22));
             }
         }
-        if (rows.isEmpty()) {
-            label(widgets, "HelpText", text("ui.no_help"), MARGIN + 10, FIRST_ROW, content - 20,
-                    ROW_HEIGHT, 19, HEADER, CANVAS);
-        } else {
-            scrollList(widgets, rows, width, root.get_height() - FOOTER_PADDING);
-        }
+        scrollList(widgets, rows, height);
     }
 
-    private static int listWidth(int width) {
-        return width - MARGIN - RIGHT_MARGIN;
-    }
-
-    private void scrollList(ArrayList widgets, ArrayList rows, int width, int bottom) {
-        int content = listWidth(width);
-        int height = bottom - FIRST_ROW;
-        PageList items = new PageList(page, height, content, rows);
+    private void scrollList(ArrayList widgets, ArrayList rows, int bottom) {
+        int height = bottom - LIST_Y;
+        PageList items = new PageList(page, height, rows);
         widgets.add(items);
         items.init(root);
         items.activate();
@@ -1480,7 +1353,7 @@ final class NativeModMenu implements ViewChangedListener {
         items.setValue(Math.max(items.getMinimum(), Math.min(page.scrollPosition, items.getMaximum())));
 
         Scrollbar bar = StockSettingsStyle.scrollbar(settingsStyle, items,
-                width - StockSettingsStyle.SCROLLBAR_WIDTH - 6, FIRST_ROW, height);
+                root.get_width() - StockSettingsStyle.SCROLLBAR_WIDTH - 6, LIST_Y, height);
         widgets.add(bar);
         bar.init(root);
         bar.activate();
@@ -1489,9 +1362,9 @@ final class NativeModMenu implements ViewChangedListener {
     private final class PageList extends WidgetList {
         final Page owner;
 
-        PageList(Page owner, int height, int width, ArrayList rows) {
+        PageList(Page owner, int height, ArrayList rows) {
             this.owner = owner;
-            geometry(this, "ModMenuRows", MARGIN, FIRST_ROW, width, height);
+            geometry(this, "ModMenuRows", 0, LIST_Y, ROW_WIDTH, height);
             if (settingsStyle != null && settingsStyle.listEasing != null) {
                 set_easing(settingsStyle.listEasing);
             }
@@ -1517,94 +1390,47 @@ final class NativeModMenu implements ViewChangedListener {
         }
     }
 
+    /** What a row looks like; asked again for every clone the list makes. */
+    private interface Look {
+        WidgetModel[] parts();
+    }
+
     private final class PageRow extends ListItem {
+        private final Look look;
         private final Runnable selection;
-        private final String title;
-        private final String value;
-        private final String description;
-        private final int icon;
-        private final boolean selected;
-        private final boolean enabled;
-        private final int fontSize;
-        private final Color foreground;
         private final Button button;
         private OutEventAdapter listener;
 
-        PageRow(String name, String title, int width, int height, int fontSize, Color foreground) {
-            this(name, title, "", "", width, height, ICON_NONE, false, false, fontSize, foreground, null);
-        }
-
-        /** A value to read; with a selection it looks the same and can be tapped. */
-        PageRow(String name, String title, String value, int width, Runnable selection) {
-            this(name, title, value, "", width, ROW_HEIGHT, ICON_NONE, false, selection != null, 20, TEXT, selection);
-        }
-
-        PageRow(String name, String title, String value, String description, int width, int icon,
-                boolean selected, boolean enabled, Runnable selection) {
-            this(name, title, value, description, width, ROW_HEIGHT, icon, selected, enabled, 0, null,
-                    selection);
-        }
-
         PageRow(PageRow master) {
-            this(master.get_name(), master.title, master.value, master.description, master.get_width(),
-                    master.get_height(), master.icon, master.selected, master.enabled, master.fontSize,
-                    master.foreground, master.selection);
+            this(master.get_name(), master.look, master.get_height(), master.selection);
         }
 
-        private PageRow(String name, String title, String value, String description, int width, int height,
-                int icon, boolean selected, boolean enabled, int fontSize, Color foreground, Runnable selection) {
+        PageRow(String name, Look look, int height, Runnable selection) {
+            this.look = look;
             this.selection = selection;
-            this.title = title;
-            this.value = value;
-            this.description = description;
-            this.icon = icon;
-            this.selected = selected;
-            this.enabled = enabled;
-            this.fontSize = fontSize;
-            this.foreground = foreground;
-            geometry(this, name, 0, 0, width, height);
+            geometry(this, name, 0, 0, ROW_WIDTH, height);
             set_scalingX(1.0f);
             set_scalingY(1.0f);
             set_scalingZ(1.0f);
             set_selectable(selection != null);
             setUI(new ListItemUI());
             setController(new DefaultListItemController());
-            if (selection != null && foreground != null) {
-                button = pushButton(name, 0, 0, width, height);
-                button.setChildren(valueTexts(name, title, value, width));
-                set_selectedButtonRefs(new AbstractButtonModel[] {button});
-                setChildren(new WidgetModel[] {button});
-            } else if (selection == null && icon != ICON_CHECK) {
+            if (selection == null) {
                 button = null;
-                if (value.length() == 0) {
-                    TextArea label = rowText(name, title, 12, 0, width - 24, height, fontSize,
-                            foreground, CANVAS, false);
-                    label.set_lineBreakMode(TextAreaModel.LINEBREAKMODE_WORD);
-                    setChildren(new WidgetModel[] {label});
-                } else {
-                    setChildren(valueTexts(name, title, value, width));
-                }
-            } else {
-                button = pageButton(name, title, value, description, 0, 0, width, height,
-                        icon, selected, enabled, false);
-                button.set_interactive(selection != null);
-                if (selection != null) set_selectedButtonRefs(new AbstractButtonModel[] {button});
-                setChildren(new WidgetModel[] {button});
+                setChildren(look.parts());
+                return;
             }
-        }
-
-        private WidgetModel[] valueTexts(String name, String title, String value, int width) {
-            return new WidgetModel[] {
-                    rowText("Background", " ", 0, ROW_PANEL_TOP, width, ROW_PANEL_HEIGHT, 1, PANEL, PANEL, false),
-                    rowText("Caption", title, 14, ROW_PANEL_TOP, width - 28, 26, 16, MUTED, PANEL, false),
-                    rowText(name, value, 14, ROW_PANEL_TOP + 26, width - 28, ROW_PANEL_HEIGHT - 26,
-                            fontSize, foreground, PANEL, false)};
+            button = pushButton(name, 0, 0, ROW_WIDTH, height);
+            button.setChildren(look.parts());
+            set_selectedButtonRefs(new AbstractButtonModel[] {button});
+            setChildren(new WidgetModel[] {button});
         }
 
         public void init(ViewModel view) {
             super.init(view);
-            if (button != null) button.set_enabled(enabled);
-            if (selection != null) listener = addSelectionListener(button, selection);
+            if (button == null) return;
+            button.set_enabled(true);
+            listener = addSelectionListener(button, selection);
         }
 
         public void deInit() {
@@ -1614,10 +1440,6 @@ final class NativeModMenu implements ViewChangedListener {
             }
             super.deInit();
         }
-    }
-
-    private static int rowY(int row) {
-        return FIRST_ROW + row * (ROW_HEIGHT + StockSettingsStyle.ROW_SPACING);
     }
 
     private TextArea label(ArrayList widgets, String name, String content, int x, int y,
@@ -1636,106 +1458,6 @@ final class NativeModMenu implements ViewChangedListener {
         label.set_colorForeground(foreground);
         label.set_text(content);
         return label;
-    }
-
-    private void button(ArrayList widgets, String name, String title, String value, String description,
-            int x, int y, int width, int height, int icon, boolean selected, boolean enabled, Runnable selection) {
-        Button button = pageButton(name, title, value, description, x, y, width, height,
-                icon, selected, enabled, y < FIRST_ROW);
-        widgets.add(button);
-        button.init(root);
-        attachButton(button, enabled, selection);
-    }
-
-    private Button pageButton(String name, String title, String value, String description,
-            int x, int y, int width, int height, int icon, boolean selected, boolean enabled, boolean header) {
-        Button button = pushButton(name, x, y, width, height);
-        ArrayList children = new ArrayList();
-        boolean save = header && ("Save".equals(name) || "Discard".equals(name));
-        Color surface = header && !save ? CANVAS : !enabled ? DISABLED : selected ? SELECTED : PANEL;
-        Color foreground = header && !save ? HEADER : enabled ? TEXT : DISABLED_TEXT;
-        int panelY = header ? 0 : ROW_PANEL_TOP;
-        int panelHeight = header ? height : ROW_PANEL_HEIGHT;
-        children.add(rowText("Background", " ", 0, panelY, width, panelHeight, 1, surface, surface, false));
-        if (icon == ICON_BACK) {
-            addReturnArrow(children, width, height, surface);
-        } else if (header) {
-            children.add(rowText("Caption", title, 0, 0, width, height, 19, foreground, surface, true));
-        } else {
-            int left = icon == ICON_CHECK ? 54 : 16;
-            int right = icon == ICON_NEXT ? 47 : 14;
-            int valueWidth = value.length() == 0 ? 0 : ACTIVE_VIDEO_PROFILE.equals(name) ? 216 : 174;
-            int captionWidth = width - left - right - valueWidth;
-            children.add(rowText("Caption", title, left, panelY, captionWidth,
-                    description.length() == 0 ? panelHeight : 27, 23, foreground, surface, false));
-            if (description.length() != 0) {
-                TextArea subtitle = rowText("Description", description, left, panelY + 25, captionWidth,
-                        panelHeight - 25, 14, enabled ? MUTED : DISABLED_TEXT, surface, false);
-                subtitle.set_lineBreakMode(TextAreaModel.LINEBREAKMODE_WORD);
-                children.add(subtitle);
-            }
-            if (valueWidth != 0) {
-                int valueX = width - right - valueWidth;
-                children.add(rowText("Divider", " ", valueX, panelY + 10, 1, panelHeight - 20,
-                        1, RULE, RULE, false));
-                children.add(rowText("CurrentValue", value, valueX + 16, panelY, valueWidth - 20,
-                        panelHeight, 20, enabled ? INK : DISABLED_TEXT, surface, false));
-            }
-            if (icon == ICON_CHECK) {
-                addCheckbox(children, selected, enabled, height, surface);
-            } else if (icon == ICON_NEXT) {
-                children.add(rowText("Chevron", "›", width - 43, panelY, 34, panelHeight, 28,
-                        enabled ? INK : DISABLED_TEXT, surface, true));
-            }
-        }
-        button.setChildren((WidgetModel[]) children.toArray(new WidgetModel[children.size()]));
-        return button;
-    }
-
-    private void addReturnArrow(ArrayList children, int width, int height, Color surface) {
-        ScaleImage resource = new ScaleImage("mst2-delphi-mod-back.png", new Insets(),
-                ScaleImage.SCALEMODE_NOSCALE_CENTER);
-        ImageManager manager = ServiceManager.imageManager;
-        try {
-            BufferImage image = manager == null ? null : manager.getImageFromCurrentSkin(resource);
-            if (image != null && image.getWidth() == width && image.getHeight() == height) {
-                StaticImage icon = new StaticImage();
-                icon.init(true, 255, true, TRANSPARENT, 0, TRANSPARENT, false,
-                        new EasingParams[0], true, TRANSPARENT, 0, false, null, null,
-                        height, new Image(resource), true, "ReturnArrow", 0, new Insets(),
-                        true, width, 0, 0);
-                icon.setUI(new StaticImageUI());
-                children.add(icon);
-                return;
-            }
-        } catch (IOException absent) {
-            MenuDiagnostics.failure("RETURN_ICON_UNAVAILABLE", absent);
-        }
-        int[][] strokes = {
-            {13, 11, 18, 3}, {14, 9, 4, 3}, {17, 6, 4, 3}, {14, 13, 4, 3}, {17, 16, 4, 3},
-            {30, 12, 4, 3}, {33, 14, 3, 4}, {35, 17, 3, 7}, {33, 24, 3, 4},
-            {30, 26, 4, 3}, {16, 28, 15, 3}
-        };
-        for (int i = 0; i < strokes.length; i++) {
-            int[] stroke = strokes[i];
-            children.add(rowText("BackStroke", " ", stroke[0], stroke[1], stroke[2], stroke[3],
-                    1, HEADER, HEADER, false));
-        }
-    }
-
-    private static void addCheckbox(ArrayList children, boolean selected, boolean enabled, int height, Color surface) {
-        int y = (height - 24) / 2;
-        Color ink = enabled ? INK : DISABLED_TEXT;
-        children.add(rowText("CheckboxFrame", " ", 16, y, 24, 24, 1, ink, ink, false));
-        children.add(rowText("CheckboxFill", " ", 18, y + 2, 20, 20, 1, ink, selected ? ink : surface, false));
-        if (selected) {
-            for (int i = 0; i < 4; i++) {
-                children.add(rowText("CheckboxMark", " ", 21 + i, y + 10 + i, 3, 3, 1, HEADER, HEADER, false));
-            }
-            for (int i = 0; i < 8; i++) {
-                children.add(rowText("CheckboxMark", " ", 24 + i, y + 13 - i, 3, 3, 1, HEADER, HEADER, false));
-            }
-        }
     }
 
     private void attachButton(final Button button, boolean enabled, final Runnable selection) {
@@ -2011,7 +1733,7 @@ final class NativeModMenu implements ViewChangedListener {
         label.set_colorBackground(background);
         label.set_colorForeground(Color.WHITE);
         label.set_padding(new Insets());
-        label.set_font(new FontAttribs("VWTextCarUI-Regular.ttf", size));
+        label.set_font(new FontAttribs("VWTextCarUI-Regular.ttf", size, FONT_STYLE));
         label.set_alignmentHorizontal(centered ? AbstractTextModel.ALIGNMENTHORIZONTAL_CENTER
                 : AbstractTextModel.ALIGNMENTHORIZONTAL_LEFT);
         label.set_alignmentVertical(TextAreaModel.ALIGNMENTVERTICAL_CENTER);

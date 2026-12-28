@@ -62,6 +62,7 @@ final class StockSettingsStyle {
     private final Color transparent;
     private final Color frameTint;
     private final Color headlineText;
+    private final Color accent;
 
     static StockSettingsStyle from(ViewHandler handler, SkinResources resources) throws Exception {
         Field services = AbstractViewHandler.class.getDeclaredField("services");
@@ -108,6 +109,13 @@ final class StockSettingsStyle {
         transparent = (Color) literal(literals, "COLOR_", resources.transparent);
         frameTint = (Color) literals.getField("COLOR_19").get(null);
         headlineText = (Color) literals.getField("COLOR_0").get(null);
+        Color line = null;      // the object of the skin itself, no copy: its colour follows the light of the car
+        try {
+            line = (Color) literals.getField(resources == SkinResources.forId(1) ? "COLOR_19" : "COLOR_20").get(null);
+        } catch (NoSuchFieldException other) {
+            // another skin: hasParts says no
+        }
+        accent = line;
         if (titleFont == null || rowFont == null || noGradient == null || noGradientColors == null
                 || transparent == null || frameTint == null || headlineText == null) {
             throw new IllegalStateException("missing settings font, gradient or color");
@@ -159,6 +167,47 @@ final class StockSettingsStyle {
         boolean frame = id == resources.listFrame;
         Color tint = frame ? frameTint : transparent;
         image.init(true, 255, true, transparent, 0, tint, frame,
+                new EasingParams[0], true, transparent, 0, false, noGradient, noGradientColors,
+                height, texture, true, name, 0, new Insets(), true, width, x, y);
+        image.setUI(new StaticImageUI());
+        return image;
+    }
+
+    /* The parts of the pages (this project). The numbers were read from the view of the settings itself (Ssm_6301 in the skin container 1 of MU0879, viewhandler.zip) and the pictures
+     * behind them looked at: 112 the grey plate of a row (48 x 71, stretched), 128 the black key at the top right (61 x 61), the others are white signs of 39 x 39.
+     * Writing and signs on a plate are dark (COLOR_7), and under the title lies the picture 130 in the colour of the skin (Ssm_5458, the settings of App-Connect). */
+    static final int ROW_WIDTH = 735, LINE_Y = 61, LINE_HEIGHT = 12;
+    static final Color INK = new Color(0xff1a1a1a);
+    private static final int LINE = 130;
+    static final int PLATE = 112, KEY = 128, RETURN = 606, CHEVRON = 621, TICK = 612, BOX = 611;
+    private static final int[] PARTS = {PLATE, KEY, RETURN, CHEVRON, TICK, BOX};
+    private static final int NORMAL = 6;                            // enabled, not selected, not pressed
+
+    /** true: the skin is one the numbers belong to, and all the pictures are there. Compared picture by picture for the skins 1, 5 (the one of the Polo) and 8 of MU0879: the same. */
+    boolean hasParts() {
+        if (accent == null || resources != SkinResources.forId(1) && resources != SkinResources.forId(5)) return false;
+        requireImage(images.getImage(LINE), LINE);
+        for (int i = 0; i < PARTS.length; i++) {
+            Image[] states = images.getImageArray(PARTS[i]);
+            if (states == null || states.length != AbstractButtonModel.VISUAL_STATE_COUNT) return false;
+            requireImage(states[NORMAL], PARTS[i]);
+        }
+        return true;
+    }
+
+    /** ink: the colour laid over a white sign, null = the picture as it is. */
+    StaticImage part(String name, int part, int x, int y, int width, int height, Color ink) {
+        return picture(name, images.getImageArray(part)[NORMAL], x, y, width, height, ink);
+    }
+
+    /** The coloured line between the title and the page. */
+    StaticImage line(int width) {
+        return picture("Frame", images.getImage(LINE), 0, LINE_Y, width, LINE_HEIGHT, accent);
+    }
+
+    private StaticImage picture(String name, Image texture, int x, int y, int width, int height, Color ink) {
+        StaticImage image = new StaticImage();
+        image.init(true, 255, true, transparent, 0, ink == null ? transparent : ink, ink != null,
                 new EasingParams[0], true, transparent, 0, false, noGradient, noGradientColors,
                 height, texture, true, name, 0, new Insets(), true, width, x, y);
         image.setUI(new StaticImageUI());
